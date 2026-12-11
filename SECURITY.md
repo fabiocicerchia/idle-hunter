@@ -1,18 +1,21 @@
 # Security Policy
 
-## Supported Versions
+## Supported versions
 
 | Version  | Supported |
 | -------- | --------- |
 | latest   | ✅        |
 | < latest | ❌        |
 
-## Reporting a Vulnerability
+Only the latest release of `fabiocicerchia-idle-hunter` receives security fixes.
+
+## Reporting a vulnerability
 
 **Do not open a public issue for security problems.**
 
-Report privately via [GitHub Security Advisories](https://github.com/fabiocicerchia/idle-hunter/security/advisories/new)
-(preferred) or email **<info@fabiocicerchia.it>**.
+Report privately through
+[GitHub Security Advisories](https://github.com/fabiocicerchia/idle-hunter/security/advisories/new)
+(preferred), or email **<info@fabiocicerchia.it>**.
 
 Please include a description, reproduction steps, and impact. We aim to
 acknowledge within 48 hours and to ship a fix or mitigation as soon as
