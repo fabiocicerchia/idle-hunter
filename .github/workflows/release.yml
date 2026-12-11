@@ -1,17 +1,15 @@
+# Managed centrally — edit the shared config, not this copy.
+#
+# Common tier + the python jobs: build sdist/wheel, attach, publish the draft,
+# then PyPI. Why two release-please phases: see the common tier's release.yml.
 name: release
-
-# release-please reads Conventional Commit messages on main and keeps an open
-# "release PR" with the next version bump + CHANGELOG. Merging that PR tags the
-# release (vX.Y.Z) and publishes a GitHub Release. Nothing else to run.
 
 on:
   push:
     branches: [main]
 
-# Two pushes landing seconds apart start two release-pr jobs, and both update
-# refs/heads/release-please--branches--main — the loser dies on "Error updating
-# ref". Queue them rather than cancelling: a release interrupted half-way is
-# worse than a slow one.
+# Queue, don't cancel: two release-pr jobs racing both update the release-please
+# branch ref and the loser dies on "Error updating ref".
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -24,13 +22,99 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # create tags & releases
-      pull-requests: write # open/update the release PR
+      pull-requests: write # label the merged release PR
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7  # v5.0.0
+        with:
+          # Manifest mode: the action has no `draft` input, so `"draft": true`
+          # and `"release-type": "python"` live in the config file.
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          skip-github-pull-request: true
+
+  build:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # The release is still a draft, so its tag does not exist yet.
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Build sdist and wheel
+        # --require-hashes: the build toolchain is a supply-chain dependency too.
+        run: |
+          pip install --require-hashes -r requirements-release.txt
+          python -m build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: dist
+          path: dist/
+
+  github-release:
+    needs: [release-please, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: dist
+          path: dist/
+
+      - name: Attach build artifacts to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: Publish the draft release
+        # Last: assets can only be attached while it is still a draft.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: gh release edit "$TAG" --draft=false --repo "$GITHUB_REPOSITORY"
+
+  # Opt-in: register a Trusted Publisher on pypi.org (workflow `release.yml`,
+  # environment `pypi`) and set the repo variable PUBLISH_TO_PYPI to "true".
+  pypi:
+    needs: [release-please, build]
+    if: needs.release-please.outputs.release_created == 'true' && vars.PUBLISH_TO_PYPI == 'true'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write # OIDC identity for trusted publishing
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - name: Publish to PyPI (trusted publishing)
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+
+  release-pr:
+    # `always()`: on an ordinary push nothing was released and `github-release`
+    # is skipped, but the release PR still has to be refreshed.
+    needs: [release-please, github-release]
+    if: always()
+      && needs.release-please.result == 'success'
+      && (needs.release-please.outputs.release_created != 'true'
+      || needs.github-release.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7  # v5.0.0
         with:
-          # A user token, so release commits are attributed and the ruleset's
-          # unattributed-changes approval does not hold the release PR forever.
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
-          # "simple" is language-agnostic (tracks version.txt + CHANGELOG).
-          # Swap for node/python/rust/etc. to also bump manifests.
-          release-type: simple
+          # Must match phase 1 exactly.
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          skip-github-release: true
