@@ -7,7 +7,7 @@
 | latest   | ✅        |
 | < latest | ❌        |
 
-Only the latest release of `fabiocicerchia-idle-hunter` receives security fixes.
+Only the latest release of `idle-hunter` receives security fixes.
 
 ## Reporting a vulnerability
 
