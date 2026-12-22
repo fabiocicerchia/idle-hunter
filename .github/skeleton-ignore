@@ -1,0 +1,2 @@
+# Managed files this repo owns: check-drift.sh neither reports nor writes them.
+.github/dependabot.yml  # removed on purpose: version updates stopped, maintained as-is
